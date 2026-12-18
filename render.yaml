@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: crayon-sibi
+    runtime: static
+    branch: gh-pages
+    autoDeployTrigger: commit
+    buildCommand: >-
+      node --check site.js && node --check ai-worker.js && node --check quick.js &&
+      mkdir -p dist && cp index.html site.css site.js quick.js ai-worker.js crayon.svg dist/
+    staticPublishPath: ./dist
+    headers:
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
+      - path: /*
+        name: Cache-Control
+        value: no-cache
