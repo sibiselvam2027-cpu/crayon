@@ -3,7 +3,7 @@
   const API=location.origin, $=s=>document.querySelector(s);
   let stagedFile=null,stagedPreview=null;let restoreTimer=null,restoreAttempts=0;let token='', popup=null, verifier='', busy=false, timer=null, loginTimer=null, loginBusy=false, loginDeadline=0,loginMode='telegram';
   const SESSION_KEY='crayon.web.session';
-  function saveSession(value,expires){try{localStorage.setItem(SESSION_KEY,JSON.stringify({token:value,expires}));}catch(e){status('Browser storage is blocked; login will not survive reopening.');}}
+  function saveSession(value,expires){window.CrayonSpaces?.close();try{localStorage.setItem(SESSION_KEY,JSON.stringify({token:value,expires}));}catch(e){status('Browser storage is blocked; login will not survive reopening.');}}
   window.addEventListener('storage',e=>{if(e.key===SESSION_KEY&&!e.newValue){signedOut();status('Logged out in another tab.');}});
   function dropSession(){try{localStorage.removeItem(SESSION_KEY);}catch(e){}}
   function sessionTimer(expires){clearTimeout(timer);timer=setTimeout(()=>{signedOut();status('Session expired. Log in again.');},Math.max(0,expires-Date.now()));}
@@ -31,7 +31,7 @@
   function appendArtifact(b,x){const bytes=Uint8Array.from(atob(x.data),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:x.mime}));urls.push(url);if(x.mime.startsWith('audio/')){const audio=document.createElement('audio');audio.controls=true;audio.src=url;b.append(audio);}}
   function item(x){if(x.kind==='mcp_review'){mcpReview(x);return;}if(x.kind==='text')bubble('ai',x.text);else if(x.kind==='artifact'){const b=bubble('ai','');const bytes=Uint8Array.from(atob(x.data),c=>c.charCodeAt(0));const url=URL.createObjectURL(new Blob([bytes],{type:x.mime}));urls.push(url);if(['image/png','image/jpeg','image/webp'].includes(x.mime)){const img=document.createElement('img');img.src=url;img.alt=x.name;img.className='artifact-image';b.append(img);}if(x.mime.startsWith('audio/')){const audio=document.createElement('audio');audio.controls=true;audio.src=url;b.append(audio);}const a=document.createElement('a');a.href=url;a.download=x.name;a.textContent='Download '+x.name;a.className='artifact';b.append(a);}}
   async function call(path,body){const r=await fetch(API+'/web/'+path,{method:body===undefined?'GET':'POST',credentials:'omit',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});const j=await r.json();if(!r.ok){if(r.status===401&&path!=='session')signedOut();const e=new Error(j.error||'Request not confirmed.');e.httpStatus=r.status;throw e;}return j;}
-  function signedOut(){if(recognition&&micActive)recognition.abort();clearAttachment();conversation=null;$('#sidebar-list').replaceChildren();$('#sidebar-close').click();waiting(false);dropSession();token='';verifier='';busy=false;clearTimeout(timer);clearTimeout(loginTimer);clearTimeout(restoreTimer);clearView();$('#identity').textContent='Signed out';controls();}
+  function signedOut(){window.CrayonSpaces?.close();if(recognition&&micActive)recognition.abort();clearAttachment();conversation=null;$('#sidebar-list').replaceChildren();$('#sidebar-close').click();waiting(false);dropSession();token='';verifier='';busy=false;clearTimeout(timer);clearTimeout(loginTimer);clearTimeout(restoreTimer);clearView();$('#identity').textContent='Signed out';controls();}
   $('#auth-open').onclick=()=>{$('#hero').classList.remove('hide');$('#auth-card').scrollIntoView({behavior:'smooth',block:'center'});$('#google-login').focus();};
   $('#login').onclick=()=>startLogin('telegram');$('#google-login').onclick=()=>startLogin('google');$('#google-link').onclick=()=>startLogin('link');
   let emailClientPromise=null;
@@ -101,7 +101,7 @@
     finally{loginBusy=false;}
   }
   window.addEventListener('message',e=>{if(e.origin!==API||e.source!==popup||!verifier)return;if(e.data?.type==='crayon-login-error'){verifier='';clearTimeout(loginTimer);status(String(e.data.error||'Sign-in stopped. Try again.'));return;}if(e.data?.type!=='crayon-login')return;clearTimeout(loginTimer);finishLogin(verifier,loginDeadline);});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token&&!busy&&!historyPaged)loadHistory(false,true).catch(e=>status(e.message));if(!document.hidden&&!token&&localStorage.getItem(SESSION_KEY)){restoreAttempts=0;restoreSession();}if(!document.hidden&&verifier){clearTimeout(loginTimer);finishLogin(verifier,loginDeadline);}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token&&!busy&&!historyPaged&&!document.querySelector('dialog[open]'))loadHistory(false,true).catch(e=>status(e.message));if(!document.hidden&&!token&&localStorage.getItem(SESSION_KEY)){restoreAttempts=0;restoreSession();}if(!document.hidden&&verifier){clearTimeout(loginTimer);finishLogin(verifier,loginDeadline);}});
   function renderHistory(m){if(m.role==='assistant'&&(m.work_events||[]).length){waiting(true);renderProgress(m.work_events,m.work_events.some(e=>e.state==='blocked')?'blocked':'done');waiting(false);}const b=bubble(m.role,m.text);for(const x of m.media||[])appendArtifact(b,x);if(m.media_missing){const n=document.createElement('div');n.className='media-missing';n.textContent='Original Telegram media was not retained by Crayon. Reupload it to view or analyze it.';b.append(n);}const t=document.createElement('div');t.className='message-time';const d=new Date(m.time);if(!Number.isNaN(d.getTime())){t.textContent=d.toLocaleString();b.append(t);}}
   async function loadHistory(older,passive=false){
     if(!token){status('Log in to see your history.');return;}
@@ -131,6 +131,19 @@
   $('#menu').onclick=()=>{const open=$('#panel').classList.toggle('hide')===false;$('#menu').setAttribute('aria-expanded',String(open));document.body.classList.toggle('menu-open',open);};
   document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>{if(!token)return status('Log in first.');$('#input').value=b.dataset.command;ask();});
   let recognition=null,micActive=false;
+  document.querySelectorAll('[data-space]').forEach(button=>{
+    button.onclick=()=>{
+      if(!token)return status('Sign in to open a private chat or project.');
+      if(busy)return status('Wait for the current reply before switching chats.');
+      if(!window.CrayonSpaces)return status('Chat modes could not load. Refresh the page to try again.');
+      if(recognition&&micActive)recognition.abort();
+      if('speechSynthesis' in window)speechSynthesis.cancel();
+      $('#sidebar-close').click();
+      window.CrayonSpaces.open(button.dataset.space, ()=>token, ()=>{
+        signedOut();status('Session expired. Sign in again.');
+      });
+    };
+  });
   const SpeechRecognizer=window.SpeechRecognition||window.webkitSpeechRecognition;
   $('#mic').onclick=()=>{if(!token||busy)return;if(micActive){recognition.stop();return;}if(!SpeechRecognizer)return status('Voice recognition is not supported in this browser. Type your request or attach an audio file.');const accepted=confirm('Your browser may send microphone audio to its speech service. Recognized text stays here for review and is not sent to Crayon until Send. Continue?');if(!accepted)return;recognition=new SpeechRecognizer();recognition.lang=navigator.language||'en-IN';recognition.interimResults=true;recognition.continuous=false;const initial=$('#input').value;recognition.onstart=()=>{micActive=true;$('#mic').textContent='Stop';status('Listening. Speak your request; stop to review the text.');};recognition.onresult=e=>{let text='';for(const r of e.results)text+=r[0].transcript+' ';$('#input').value=(initial+(initial?' ':'')+text.trim()).slice(0,8000);$('#input').dispatchEvent(new Event('input'));controls();};recognition.onerror=e=>status(e.error==='not-allowed'?'Microphone permission was denied. Type or attach an audio file.':'Voice recognition stopped. Review any text before sending.');recognition.onend=()=>{micActive=false;$('#mic').textContent='Mic';status('Recording stopped. Review the text, then Send.');controls();};try{recognition.start();}catch(e){status('Voice recognition could not start. Type or attach audio.');}};
   $('#attach').onclick=()=>$('#file').click();

@@ -8,7 +8,7 @@ import cr_accounts as K
 # The first path never transfers provider credentials, sends, background grants or settings.
 BLOCKING_TABLES=('reminders','tasks','pending_actions','google_connections','google_email_drafts',
  'google_oauth_states','service_connections','service_oauth_states','google_calendar_drafts',
- 'public_form_drafts','work_jobs','computer_usage')
+ 'public_form_drafts','work_jobs','computer_usage','web_projects','web_project_files')
 SCHEMA='''CREATE TABLE IF NOT EXISTS account_merge_reviews(
  id TEXT PRIMARY KEY,source_id BIGINT NOT NULL,target_id BIGINT NOT NULL,
  session_hash TEXT NOT NULL,challenge TEXT NOT NULL,encrypted TEXT NOT NULL,

@@ -9,7 +9,7 @@ def route(path):
     p=path.split('?',1)[0]
     if p=='/':return 'assets'
     if p=='/integration':return 'hub'
-    if p in ('/index.html','/app.js','/exports.js','/data-cards.js','/style.css','/crayon.svg','/favicon.svg') or p.startswith('/vendor/'):return 'assets'
+    if p in ('/index.html','/app.js','/spaces.js','/spaces.css','/exports.js','/data-cards.js','/style.css','/crayon.svg','/favicon.svg') or p.startswith('/vendor/'):return 'assets'
     if p=='/integration-status':return 'inventory'
     if p=='/studio':return 'studio'
     if p=='/workspace':return 'redirect'

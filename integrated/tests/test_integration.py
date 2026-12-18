@@ -3,6 +3,10 @@ R=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('gateway',R/'gateway.py');G=importlib.util.module_from_spec(spec);spec.loader.exec_module(G)
 def test_route_boundaries():
  assert G.route('/web/action-confirm')=='private'
+ assert G.route('/web/incognito')=='private'
+ assert G.route('/web/projects')=='private'
+ assert G.route('/spaces.js?v=1')=='assets'
+ assert G.route('/spaces.css?v=1')=='assets'
  assert G.route('/api/chat')=='public'
  assert G.route('/api/mail/tool')=='public' # removed public route, never mapped to private mail
  assert G.route('/workspace/../../.env')=='assets' # resolved traversal rejected in handler
