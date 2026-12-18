@@ -12,3 +12,4 @@ langchain-openai==1.7.0
 PyJWT[crypto]>=2.10,<3
 
 firebase-admin==7.7.0
+pypdf>=6.1,<7

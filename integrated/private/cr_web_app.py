@@ -31,6 +31,7 @@ def init():
     db.q(SCHEMA, fetch='none')
     db.q("ALTER TABLE web_requests ADD COLUMN IF NOT EXISTS progress JSONB DEFAULT '[]'::jsonb",fetch='none')
     __import__('cr_conversations').init()
+    __import__('cr_projects').init()
     db.q('ALTER TABLE web_requests ADD COLUMN IF NOT EXISTS draft TEXT',fetch='none')
     __import__('cr_web_notifications').init()
     __import__('cr_web_rooms').init()
@@ -146,9 +147,7 @@ def submit(user, body):
     old = db.q('SELECT state FROM web_requests WHERE user_id=%s AND id=%s', (uid,ident), 'one')
     if old:
         return {'request_id':ident,'state':old['state']}
-    count = db.q("SELECT (SELECT count(*) FROM web_requests WHERE user_id=%s AND created_at>now()-interval '24 hours')+(SELECT count(*) FROM messages WHERE user_id=%s AND role='user' AND ts>now()-interval '24 hours') AS n", (uid,uid), 'one')['n']
-    if count >= C.DAILY_MESSAGE_CAP:
-        raise ValueError('Daily free-tier message limit reached.')
+    __import__('cr_isolated_chat').check_usage(uid)
     if not SLOTS.acquire(blocking=False):
         raise ValueError('Crayon is busy. Wait before sending another request.')
     try:
@@ -277,8 +276,7 @@ def upload(user, body):
     if not isinstance(ident,str) or not auth.PATTERN.fullmatch(ident):raise ValueError('Invalid request ID.')
     old=db.q('SELECT state FROM web_requests WHERE user_id=%s AND id=%s',(uid,ident),'one')
     if old:return {'request_id':ident,'state':old['state']}
-    count=db.q("SELECT (SELECT count(*) FROM web_requests WHERE user_id=%s AND created_at>now()-interval '24 hours')+(SELECT count(*) FROM messages WHERE user_id=%s AND role='user' AND ts>now()-interval '24 hours') AS n",(uid,uid),'one')['n']
-    if count>=C.DAILY_MESSAGE_CAP:raise ValueError('Daily free-tier message limit reached.')
+    __import__('cr_isolated_chat').check_usage(uid)
     if not SLOTS.acquire(blocking=False):raise ValueError('Crayon is busy. Wait before uploading.')
     name=os.path.basename(body['name']);mime=cr_media.normalize_mime(body['mime'],name)
     try:

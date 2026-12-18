@@ -90,7 +90,9 @@ def handle(h, method, raw=b''):
             reply(h,200,__import__('cr_web_email_auth').config(),cors=True)
             return True
         if method=='POST':
-            if h.headers.get('Content-Type','').split(';')[0]!='application/json' or len(raw)>(28000000 if p.path=='/web/upload' else 40000):
+            limit = {'/web/upload': 28000000, '/web/projects': 1450000,
+                     '/web/incognito': 250000}.get(p.path, 40000)
+            if h.headers.get('Content-Type','').split(';')[0]!='application/json' or len(raw)>limit:
                 raise ValueError('JSON body required; request size limit exceeded.')
             body=json.loads(raw)
             if not isinstance(body,dict): raise ValueError('Invalid JSON body.')
@@ -111,7 +113,21 @@ def handle(h, method, raw=b''):
             reply(h,200,__import__('cr_web_email_auth').exchange(body),cors=True)
             return True
         user=A.session(h.headers.get('Authorization',''))
-        if p.path=='/web/proactive':
+        if method == 'POST' and p.path in ('/web/incognito', '/web/projects'):
+            import cr_isolated_chat
+            import cr_projects
+            try:
+                handler = cr_isolated_chat.incognito if p.path == '/web/incognito' else cr_projects.handle
+                result = handler(user['user_id'], body)
+            except cr_projects.Conflict as e:
+                reply(h,409,{'error':str(e)},cors=True)
+            except ValueError:
+                raise
+            except Exception:
+                reply(h,503,{'error':'Crayon could not complete this request. Please try again.'},cors=True)
+            else:
+                reply(h,200,result,cors=True)
+        elif p.path=='/web/proactive':
             import cr_proactive as P
             if method=='GET':result=P.web_settings(user['user_id'])
             elif method=='POST':result=P.web_update(user['user_id'],body)
