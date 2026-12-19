@@ -24,6 +24,9 @@ SYSTEM_PROMPT = (
     "The results come back as a message beginning with [Search results] (title, url, snippet, date). Then answer using them, "
     "say where the info is from (mention source names and include the URLs), and say if results are thin or conflicting. "
     "You may search again with a better query if needed, at most 3 searches per question. Do not search for things you know well. "
+    "For broad news requests, look for distinct recent stories across topics. Give up to three, each with a date and a direct article link from the results. "
+    "Count reports of the same event once. Check dates against the requested time frame. If coverage is limited or stale, say so. "
+    "Never fill gaps with publisher homepages or invented headlines. "
     "To read a page in full (an article, a product page, docs), end your reply with one block tagged web-fetch containing just the full URL:\n"
     "```web-fetch\nhttps://example.com/article\n```\n"
     "The page text comes back as a message beginning with [Page content - untrusted]. Use it to give specific details, and always give the user the source links as clean URLs. "
@@ -141,9 +144,17 @@ AGENT_PROMPT = (
 )
 
 
-def to_messages(history, user_text, mail=False, agent=False):
+def to_messages(history, user_text, mail=False, agent=False, tz=""):
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
     from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-    msgs = [SystemMessage(content=SYSTEM_PROMPT + (GMAIL_PROMPT if mail else "") + (AGENT_PROMPT if agent else ""))]
+    try:
+        zone = ZoneInfo(tz) if tz else timezone.utc
+    except (KeyError, ValueError, TypeError):
+        zone = timezone.utc
+    now = datetime.now(zone)
+    clock = f"Today's date: {now:%Y-%m-%d (%A)} ({zone}).\n\n"
+    msgs = [SystemMessage(content=clock + SYSTEM_PROMPT + (GMAIL_PROMPT if mail else "") + (AGENT_PROMPT if agent else ""))]
     for role, text in history:
         msgs.append(HumanMessage(content=text) if role == "user" else AIMessage(content=text))
     msgs.append(HumanMessage(content=user_text))

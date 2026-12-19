@@ -54,7 +54,6 @@ gmail_auth.migrate_if_needed()
 import threading
 threading.Thread(target=lambda: telegram_bot.register() if telegram_bot.token() else None, daemon=True).start()
 threading.Thread(target=lambda: discord_bot.register() if discord_bot.token() else None, daemon=True).start()
-app.mount("/static", StaticFiles(directory=_S), name="static")
 
 sessions: "OrderedDict[str, list]" = OrderedDict()
 hits = defaultdict(deque)
@@ -129,9 +128,25 @@ async def sec_headers(request: Request, call_next):
     return r
 
 
+# Some checkouts include an older static/ snapshot. Register the chat shell
+# before the general mount so the HTML, JS and CSS always ship together.
+@app.api_route("/static/index.html", methods=["GET", "HEAD"], include_in_schema=False)
 @app.get("/")
 def index():
-    return FileResponse(BASE / "static" / "index.html")
+    return FileResponse(BASE / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.api_route("/static/app.js", methods=["GET", "HEAD"], include_in_schema=False)
+def chat_script():
+    return FileResponse(BASE / "app.js", media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.api_route("/static/style.css", methods=["GET", "HEAD"], include_in_schema=False)
+def chat_styles():
+    return FileResponse(BASE / "style.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
+
+
+app.mount("/static", StaticFiles(directory=_S), name="static")
 
 
 @app.get("/sw.js")
@@ -192,6 +207,7 @@ async def chat(req: Request):
     except Exception:
         mail_on = False
     agent_on = bool(body.get("agent"))
+    tz = str(body.get("tz") or "")[:64]
     hist = sessions.get(skey)
     if hist is None:
         hist = await asyncio.to_thread(memory.load_context, vid)
@@ -213,7 +229,7 @@ async def chat(req: Request):
                     mdl = llm.build_or(nm) if kind == "or" else model(nm)
                     used_model = nm
                     sent_label = False
-                    async for ch in mdl.astream(llm.to_messages(hist[-MAX_TURNS * 2:], text, mail_on, agent_on)):
+                    async for ch in mdl.astream(llm.to_messages(hist[-MAX_TURNS * 2:], text, mail_on, agent_on, tz=tz)):
                         tt = llm.chunk_text(ch)
                         if tt:
                             if not sent_label:
@@ -343,7 +359,8 @@ async def search(req: Request):
     if not n0:
         asyncio.create_task(asyncio.to_thread(memory.event, v0, "search"))
     now = time.time()
-    hit = _scache.get(q.lower())
+    cache_key = (q.lower(), focus)
+    hit = _scache.get(cache_key)
     if hit and now - hit[0] < 300:
         return {"results": hit[1]}
     try:
@@ -364,7 +381,7 @@ async def search(req: Request):
             if ok and len(res) >= 3:
                 if len(_scache) > 500:
                     _scache.clear()
-                _scache[q.lower()] = (now, res)
+                _scache[cache_key] = (now, res)
             return {"results": res}
         if focus == "academic":
             fq = q + " (site:edu OR site:gov OR site:ac.in OR site:nature.com OR site:sciencedirect.com)"
@@ -378,7 +395,7 @@ async def search(req: Request):
     if ok and len(res) >= 3:
         if len(_scache) > 500:
             _scache.clear()
-        _scache[q.lower()] = (now, res)
+        _scache[cache_key] = (now, res)
     return {"results": res}
 
 

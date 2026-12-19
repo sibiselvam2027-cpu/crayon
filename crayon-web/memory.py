@@ -9,6 +9,7 @@
 Nothing here runs without SECRET_KEY; memory simply stays off.
 """
 import base64, hashlib, hmac, os, secrets, time
+import re as _re
 from urllib.parse import urlencode
 
 import httpx
@@ -312,7 +313,7 @@ def chats(req: Request):
 def chat_messages(req: Request, sid: str):
     vid, new = identity(req)
     sid = sid[:64]
-    r = JSONResponse({"messages": load_chat(vid, sid) if on() else []})
+    r = JSONResponse({"messages": _display_messages(load_chat(vid, sid)) if on() else []})
     if new:
         set_vid_cookie(r, vid)
     return r
@@ -441,6 +442,37 @@ async def share(req: Request):
     return {"url": gmail_auth.PUBLIC_URL + "/s/" + sid}
 
 
+def _display_messages(messages):
+    """Skip machine search turns only when the next input echoes the exact query."""
+    visible = []
+    for message in messages:
+        if visible and visible[-1].get("role") == "ai" and message.get("role") == "user":
+            search = _re.fullmatch(r"\s*```web-search\s*\n([^\n]+)\n```\s*", visible[-1]["text"])
+            if search and message["text"].startswith("[Search results for: " + search[1].strip()[:200] + "]\n"):
+                visible.pop()
+                continue
+        visible.append(message)
+    return visible
+
+
+_FOLLOW_UP_BLOCK = _re.compile(
+    r"^[ \t]*(?:<[ \t]*follow-ups[ \t]*>.*?</[ \t]*follow-ups[ \t]*>"
+    r"|```[ \t]*follow-ups[ \t]*\r?\n.*?^[ \t]*```(?!`))",
+    _re.IGNORECASE | _re.MULTILINE | _re.DOTALL,
+)
+
+
+def _shared_text(message):
+    """Omit the assistant's trailing suggestion controls from read-only views."""
+    text = str(message.get("text", ""))
+    if message.get("role") == "ai":
+        # Match blocks separately so an earlier example cannot swallow the answer.
+        for block in _FOLLOW_UP_BLOCK.finditer(text):
+            if not text[block.end():].strip():
+                return text[:block.start()].rstrip()
+    return text
+
+
 @router.get("/s/{sid}")
 def shared_page(sid: str):
     if not on() or not re_fullmatch_sid(sid):
@@ -457,10 +489,10 @@ def shared_page(sid: str):
     except Exception:
         return JSONResponse({"error": "not found"}, status_code=404)
     parts = []
-    for m in msgs[:60]:
+    for m in _display_messages(msgs[:60]):
         role = "You" if m.get("role") == "user" else "Crayon"
         bg = "#f4ecec" if m.get("role") == "user" else "#fff"
-        parts.append(f'<div style="background:{bg};border-radius:14px;padding:12px 14px;margin:8px 0"><b style="font-size:12px;color:#a06">{role}</b><div style="white-space:pre-wrap;margin-top:2px">{_html.escape(str(m.get("text", "")))}</div></div>')
+        parts.append(f'<div style="background:{bg};border-radius:14px;padding:12px 14px;margin:8px 0"><b style="font-size:12px;color:#a06">{role}</b><div style="white-space:pre-wrap;margin-top:2px">{_html.escape(_shared_text(m))}</div></div>')
     page = f"""<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex>
 <title>Shared Crayon chat</title></head><body style="font:16px system-ui;max-width:680px;margin:0 auto;padding:20px 16px 60px;background:#faf7f7;color:#2b2224">
 <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px"><img src="/static/crayon.svg" width=26 height=26><b>Crayon</b><span style="color:#999;font-size:13px">shared chat (read-only)</span></div>
@@ -468,9 +500,6 @@ def shared_page(sid: str):
 <p style="color:#999;font-size:13px;margin-top:20px">Chat with your own Crayon at <a href="https://crayon-web.onrender.com">crayon-web.onrender.com</a></p>"""
     from fastapi.responses import HTMLResponse
     return HTMLResponse(page, headers={"Cache-Control": "public, max-age=300"})
-
-
-import re as _re
 
 
 def re_fullmatch_sid(s: str) -> bool:
