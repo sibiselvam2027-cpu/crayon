@@ -146,6 +146,83 @@
     stick();
     return b;
   }
+  // Keep prompt actions independent of conversation sharing and attachment previews.
+  function addPrompt(text, names) {
+    if (!names) {
+      // Older saved messages include a file manifest and excerpts after the prompt.
+      const marker = text.indexOf('\n\n[Attached files, available in /work]\n');
+      names = [];
+      if (marker !== -1) {
+        names = Array.from(text.slice(marker).matchAll(/^- (.+?) \([\d.]+ (?:B|KB|MB)\)$/gm), m => m[1]);
+        text = text.slice(0, marker);
+      }
+      // Tool responses are also stored with the user role. They are not prompts.
+      if (/^\[(?:Gmail result - |Page content - |Search results for: |Computer output\]|Plan shown\]|Live (?:weather data|exchange rate|stock quote) - |The image was generated and shown in the chat\.)/.test(text)) {
+        return add('user', esc(text));
+      }
+    }
+    const files = names.length ? '<div class="lbl" style="color:#ddd">' + names.map(esc).join(', ') + '</div>' : '';
+    const bubble = add('user', esc(text) + files);
+    if (!text.trim()) return bubble;
+
+    const actions = document.createElement('div');
+    actions.className = 'prompt-actions';
+    actions.setAttribute('role', 'group');
+    actions.setAttribute('aria-label', 'Prompt actions');
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    actions.appendChild(status);
+    let timer;
+    function feedback(message) {
+      clearTimeout(timer);
+      status.textContent = message;
+      timer = setTimeout(() => { status.textContent = ''; }, 2600);
+    }
+    async function copy(forShare) {
+      try {
+        await navigator.clipboard.writeText(text);
+        feedback(forShare ? 'Copied to share' : 'Copied');
+      } catch (_) {
+        // A selectable multiline field also works when clipboard permissions are blocked.
+        const dialog = document.createElement('dialog');
+        dialog.className = 'prompt-copy';
+        dialog.setAttribute('aria-label', 'Copy prompt');
+        const label = document.createElement('label');
+        label.textContent = 'Select and copy this prompt';
+        const field = document.createElement('textarea');
+        field.readOnly = true; field.value = text;
+        label.appendChild(field);
+        const done = document.createElement('button');
+        done.type = 'button'; done.textContent = 'Done'; done.className = 'ghost';
+        done.addEventListener('click', () => dialog.close());
+        dialog.addEventListener('close', () => dialog.remove(), {once: true});
+        dialog.append(label, done); document.body.appendChild(dialog);
+        dialog.showModal(); field.focus(); field.select();
+      }
+    }
+    async function share() {
+      if (typeof navigator.share === 'function') {
+        try {
+          await navigator.share({text});
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      await copy(true);
+    }
+    for (const [label, handler] of [['Copy', () => copy(false)], ['Share', share]]) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.textContent = label;
+      button.title = label + ' this prompt only';
+      button.setAttribute('aria-label', label + ' prompt');
+      button.addEventListener('click', handler);
+      actions.appendChild(button);
+    }
+    bubble.parentElement.appendChild(actions);
+    stick();
+    return bubble;
+  }
   function setBusy(v) { busy = v; send.classList.toggle('stop', v); send.setAttribute('aria-label', v ? 'Stop' : 'Send'); send.disabled = v ? false : (!input.value.trim() && !pending.length); }
 
   // ---- virtual computer (Python in the visitor's browser) ----
@@ -395,14 +472,14 @@
     if (busy || (!typed && !pending.length)) return;
     hero.classList.add('hide');
     const names = pending.slice(); pending = []; renderPending();
-    let text = typed || 'Here are my files.';
-    let shown = esc(text) + (names.length ? '<div class="lbl" style="color:#ddd">' + names.map(esc).join(', ') + '</div>' : '');
+    const promptText = typed || 'Here are my files.';
+    let text = promptText;
     if (names.length) {
       let p = await previews(names);
       text += '\n\n[Attached files, available in /work]\n' + p;
       if (text.length > 8800) text = text.slice(0, 8800) + '\n[truncated]';
     }
-    add('user', shown);
+    addPrompt(promptText, names);
     input.value = ''; input.style.height = 'auto';
     setBusy(true); stopped = false; pinned = true; stick(true);
     if (agentMode) planBox = null;
@@ -648,7 +725,7 @@
       if (ms.length) {
         hero.classList.add('hide');
         for (const m of ms) {
-          if (m.role === 'user') add('user', esc(m.text));
+          if (m.role === 'user') addPrompt(m.text);
           else renderReply(add('ai', ''), m.text);
         }
         stick(true);

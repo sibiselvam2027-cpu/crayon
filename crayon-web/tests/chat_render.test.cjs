@@ -28,6 +28,7 @@ function client(overrides = {}) {
     stick(){}, stopThink(){}, ...overrides
   };
   const fns = section('const esc =', 'function add(') +
+    section('function addPrompt(', 'function setBusy(') +
     section('function finishSearch(', 'async function previews(') +
     section('async function stream(', 'let signedIn =') +
     section('async function openChat(', 'async function bootChats(') +
@@ -92,14 +93,41 @@ test('click sends the exact question once and cannot discard drafts or attach a 
   assert.deepEqual(sent,[qs[1]]);
 });
 
+test('the send flow passes only the visible prompt to message actions', async () => {
+  const sent = [], shared = [], rows = [];
+  const app = client({
+    pending: ['file.txt'], input: {style: {}, focus() {}}, hero: new Element('hero'),
+    navigator: {share: async data => shared.push(data.text)},
+    renderPending() {}, startThink() {}, setBusy() {}, planFinish() {}, refreshChats() {},
+    wantSpeak: false, previews: async () => 'private file excerpt',
+    add(role, html) {
+      const bubble = new Element(role);
+      bubble.innerHTML = html;
+      bubble.parentElement = new Element('row');
+      rows.push(bubble);
+      return bubble;
+    },
+  });
+  app.stream = async text => { sent.push(text); return 'Reply'; };
+  runInNewContext(section('async function ask(', 'function stopNow('), app);
+  await app.ask('Check A & B\nLine two');
+  assert.match(sent[0], /private file excerpt/);
+  assert.match(rows[0].innerHTML, /file.txt/);
+  const buttons = rows[0].parentElement.children[0].children;
+  await buttons.find(el => el.textContent === 'Share').click();
+  assert.deepEqual(shared, ['Check A & B\nLine two']);
+  assert.equal(rows[1].parentElement.children.length, 0);
+});
+
 test('restored questions render as buttons, user content stays literal', async () => {
   const rendered=[];
   const app=client({stopNow(){}, killWorker(){}, store:new Map(), renderPending(){}, log:{},
     hero:new Element('div'), markActive(){}, closeSide(){},
-    add(role,html) {const el=new Element(role); el.innerHTML=html; rendered.push(el); return el;},
+    add(role,html) {const el=new Element(role); el.parentElement=new Element('row'); el.innerHTML=html; rendered.push(el); return el;},
     fetch:async()=>({json:async()=>({messages:[{role:'user',text:xml},{role:'ai',text:answer+'\n'+fence}]})})});
   await app.openChat('saved');
   assert.match(rendered[0].innerHTML,/&lt;follow-ups&gt;/);
+  assert.equal(rendered[0].parentElement.children[0].className,'prompt-actions');
   assert.equal(rendered[1].children[0].children.length,3);
   assert.doesNotMatch(rendered[1].innerHTML,/follow-ups/);
 });
